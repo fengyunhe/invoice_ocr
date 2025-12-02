@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * LM Studio 客户端类，用于与 LM Studio API 进行交互
@@ -20,16 +22,42 @@ public class LMStudioClient {
     private static final String DEFAULT_MODEL = "qwen/qwen3-vl-8b";
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
+    // 默认字段定义常量
+    public static final Map<String, String> DEFAULT_INVOICE_FIELDS = createDefaultFields();
+    
     private final String baseUrl;
     private final String model;
     private final OkHttpClient client;
     private final Gson gson;
+    private final Map<String, String> customFields;
+
+    /**
+     * 创建默认的发票字段映射
+     */
+    private static Map<String, String> createDefaultFields() {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("invoice_code", "发票代码");
+        fields.put("invoice_number", "发票号码");
+        fields.put("invoice_date", "开票日期");
+        fields.put("seller_name", "销售方名称");
+        fields.put("seller_tax_id", "销售方纳税人识别号");
+        fields.put("buyer_name", "购买方名称");
+        fields.put("buyer_tax_id", "购买方纳税人识别号");
+        fields.put("total_amount", "价税合计");
+        fields.put("license_plate", "车牌号");
+        fields.put("invoice_type", "类型");
+        fields.put("passage_start_date", "通行日期起");
+        fields.put("passage_end_date", "通行日期止");
+        fields.put("tax_rate", "税率");
+        fields.put("tax_amount", "税额");
+        return fields;
+    }
 
     /**
      * 默认构造函数，使用默认的 URL 和模型
      */
     public LMStudioClient() {
-        this(DEFAULT_BASE_URL, DEFAULT_MODEL);
+        this(DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_INVOICE_FIELDS);
     }
 
     /**
@@ -39,8 +67,20 @@ public class LMStudioClient {
      * @param model   要使用的模型名称
      */
     public LMStudioClient(String baseUrl, String model) {
+        this(baseUrl, model, DEFAULT_INVOICE_FIELDS);
+    }
+
+    /**
+     * 构造函数，允许完全自定义配置
+     *
+     * @param baseUrl      LM Studio API 的基础 URL
+     * @param model        要使用的模型名称
+     * @param customFields 自定义字段映射（英文字段名 -> 中文字段描述）
+     */
+    public LMStudioClient(String baseUrl, String model, Map<String, String> customFields) {
         this.baseUrl = baseUrl;
         this.model = model;
+        this.customFields = customFields != null ? customFields : DEFAULT_INVOICE_FIELDS;
 
         // 配置 OkHttpClient，增加超时设置和重试机制
         this.client = new OkHttpClient.Builder()
@@ -73,6 +113,18 @@ public class LMStudioClient {
      * @throws IOException 如果 API 调用失败
      */
     public String analyzeInvoice(String imagePath) throws IOException {
+        return analyzeInvoiceWithCustomFields(imagePath, customFields);
+    }
+
+    /**
+     * 分析发票图像，使用自定义字段配置
+     *
+     * @param imagePath  发票图像文件路径
+     * @param fieldConfig 自定义字段配置
+     * @return 模型返回的发票分析结果
+     * @throws IOException 如果 API 调用失败
+     */
+    public String analyzeInvoiceWithCustomFields(String imagePath, Map<String, String> fieldConfig) throws IOException {
         // 首先检查服务器是否运行
         if (!isServerRunning()) {
             throw new IOException("LM Studio 服务器未运行或无法连接。请确保 LM Studio 已启动并监听 " + baseUrl);
@@ -100,22 +152,7 @@ public class LMStudioClient {
         String base64Image = encodeImageToBase64(imageToAnalyze);
 
         // 构建提示信息
-        String prompt = "请详细分析这张发票图片，提取以下信息并以指定的JSON字段名返回：\n" +
-                "1. 发票代码 (字段名: invoice_code)\n" +
-                "2. 发票号码 (字段名: invoice_number)\n" +
-                "3. 开票日期 (字段名: invoice_date)\n" +
-                "4. 销售方名称 (字段名: seller_name)\n" +
-                "5. 销售方纳税人识别号 (字段名: seller_tax_id)\n" +
-                "6. 购买方名称 (字段名: buyer_name)\n" +
-                "7. 购买方纳税人识别号 (字段名: buyer_tax_id)\n" +
-                "8. 价税合计 (字段名: total_amount)\n" +
-                "9. 车牌号 (字段名: license_plate)\n" +
-                "10. 类型 (字段名: invoice_type)\n" +
-                "11. 通行日期起 (字段名: passage_start_date)\n" +
-                "12. 通行日期止 (字段名: passage_end_date)\n" +
-                "13. 税率 (字段名: tax_rate)\n" +
-                "14. 税额 (字段名: tax_amount)\n" +
-                "请以JSON格式返回所有提取的字段，使用指定的英文字段名作为key。如果某个字段在发票中不存在，请返回null或空字符串。";
+        String prompt = buildPromptWithFields(fieldConfig);
 
         // 构建 API 请求体
         JsonObject requestBody = new JsonObject();
@@ -195,6 +232,30 @@ public class LMStudioClient {
     }
 
     /**
+     * 根据字段配置构建提示信息
+     *
+     * @param fieldConfig 字段配置
+     * @return 构建的提示信息
+     */
+    private String buildPromptWithFields(Map<String, String> fieldConfig) {
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("请详细分析这张发票图片，提取以下信息并以指定的JSON字段名返回：\\n");
+        
+        int index = 1;
+        for (Map.Entry<String, String> entry : fieldConfig.entrySet()) {
+            String englishFieldName = entry.getKey();
+            String chineseDescription = entry.getValue();
+            prompt.append(index).append(". ").append(chineseDescription)
+                  .append(" (字段名: ").append(englishFieldName).append(")\\n");
+            index++;
+        }
+        
+        prompt.append("请以JSON格式返回所有提取的字段，使用指定的英文字段名作为key。如果某个字段在发票中不存在，请返回null或空字符串。");
+        
+        return prompt.toString();
+    }
+
+    /**
      * 验证 LM Studio 是否正常运行
      *
      * @return 如果服务正常返回 true，否则返回 false
@@ -213,5 +274,23 @@ public class LMStudioClient {
             System.err.println("无法连接到 LM Studio 服务器: " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * 获取当前使用的字段配置
+     *
+     * @return 当前的字段配置
+     */
+    public Map<String, String> getCurrentFieldConfig() {
+        return new LinkedHashMap<>(customFields);
+    }
+
+    /**
+     * 获取默认字段配置
+     *
+     * @return 默认的字段配置
+     */
+    public static Map<String, String> getDefaultFieldConfig() {
+        return new LinkedHashMap<>(DEFAULT_INVOICE_FIELDS);
     }
 }
