@@ -8,27 +8,54 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 发票图像分析器，使用 qwen/qwen3-vl-8b 模型处理发票图像并提取关键信息
+ * 发票图像分析器，使用大模型处理发票图像并提取关键信息
+ * 支持多种大模型服务，如 LM Studio、Ollama 等
  */
 public class InvoiceImageAnalyzer {
-    private final LMStudioClient lmStudioClient;
+    private final LLMClient llmClient;
     private final Gson gson;
     
     /**
      * 默认构造函数，使用默认配置的 LMStudioClient
      */
     public InvoiceImageAnalyzer() {
-        this.lmStudioClient = new LMStudioClient();
+        this(new LMStudioClient());
+    }
+    
+    /**
+     * 构造函数，根据指定类型创建大模型客户端
+     * @param clientType 客户端类型，支持 "lmstudio" 或 "ollama"
+     */
+    public InvoiceImageAnalyzer(String clientType) {
+        this(createLLMClient(clientType));
+    }
+    
+    /**
+     * 构造函数，允许注入自定义的 LLMClient
+     * @param llmClient 大模型客户端实例
+     */
+    public InvoiceImageAnalyzer(LLMClient llmClient) {
+        this.llmClient = llmClient;
         this.gson = new Gson();
     }
     
     /**
-     * 构造函数，允许注入自定义的 LMStudioClient
-     * @param lmStudioClient LM Studio 客户端实例
+     * 根据类型创建大模型客户端实例
+     * @param clientType 客户端类型
+     * @return LLMClient 实例
      */
-    public InvoiceImageAnalyzer(LMStudioClient lmStudioClient) {
-        this.lmStudioClient = lmStudioClient;
-        this.gson = new Gson();
+    private static LLMClient createLLMClient(String clientType) {
+        if (clientType == null || clientType.trim().isEmpty()) {
+            return new LMStudioClient();
+        }
+        
+        switch (clientType.toLowerCase()) {
+            case "ollama":
+                return new OllamaClient();
+            case "lmstudio":
+            default:
+                return new LMStudioClient();
+        }
     }
     
     /**
@@ -39,13 +66,13 @@ public class InvoiceImageAnalyzer {
      * @throws JsonParseException 如果解析返回的 JSON 失败
      */
     public Map<String, String> analyzeInvoiceImage(String imagePath) throws IOException, JsonParseException {
-        // 验证 LM Studio 服务是否运行
-        if (!lmStudioClient.isServerRunning()) {
-            throw new IOException("LM Studio 服务未运行，请确保 LM Studio 已启动并且 API 服务在 1234 端口可用");
+        // 验证大模型服务是否运行
+        if (!llmClient.isServerRunning()) {
+            throw new IOException("大模型服务未运行，请确保服务已启动并且 API 端口可用");
         }
         
-        // 调用 LM Studio API 分析发票
-        String rawResponse = lmStudioClient.analyzeInvoice(imagePath);
+        // 调用大模型 API 分析发票
+        String rawResponse = llmClient.analyzeInvoice(imagePath);
         
         // 解析返回的 JSON 响应
         Map<String, String> invoiceFields = new HashMap<>();
@@ -91,7 +118,7 @@ public class InvoiceImageAnalyzer {
         fieldMapping.put("购买方纳税人识别号", "buyer_tax_id");
         fieldMapping.put("价税合计", "total_amount");
         fieldMapping.put("车牌号", "license_plate");
-        fieldMapping.put("类型", "invoice_type");
+        fieldMapping.put("发票类型", "invoice_title");
         fieldMapping.put("通行日期起", "passage_start_date");
         fieldMapping.put("通行日期止", "passage_end_date");
         fieldMapping.put("税率", "tax_rate");
@@ -100,7 +127,7 @@ public class InvoiceImageAnalyzer {
         // 也尝试使用英文键名 - 使用与prompt一致的snake_case字段名
         String[] englishFields = {"invoice_code", "invoice_number", "invoice_date", "seller_name", 
                                 "seller_tax_id", "buyer_name", "buyer_tax_id", "total_amount",
-                                "license_plate", "invoice_type", "passage_start_date", 
+                                "license_plate", "invoice_title", "passage_start_date", 
                                 "passage_end_date", "tax_rate", "tax_amount"};
         for (String field : englishFields) {
             if (jsonObject.has(field) && !invoiceFields.containsKey(field)) {
@@ -143,10 +170,10 @@ public class InvoiceImageAnalyzer {
     }
     
     /**
-     * 获取 LM Studio 服务状态
+     * 获取大模型服务状态
      * @return 如果服务正常运行返回 true，否则返回 false
      */
     public boolean isServiceAvailable() {
-        return lmStudioClient.isServerRunning();
+        return llmClient.isServerRunning();
     }
 }

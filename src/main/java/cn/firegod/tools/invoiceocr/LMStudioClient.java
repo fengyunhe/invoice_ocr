@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
  * LM Studio 客户端类，用于与 LM Studio API 进行交互
  * 支持调用 qwen/qwen3-vl-8b 模型处理发票图像
  */
-public class LMStudioClient {
+public class LMStudioClient implements LLMClient {
     private static final String DEFAULT_BASE_URL = "http://localhost:1234";
     private static final String DEFAULT_MODEL = "qwen/qwen3-vl-8b";
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -45,7 +45,7 @@ public class LMStudioClient {
         fields.put("buyer_tax_id", "购买方纳税人识别号");
         fields.put("total_amount", "价税合计");
         fields.put("license_plate", "车牌号");
-        fields.put("invoice_type", "类型");
+        fields.put("invoice_title", "发票标题");
         fields.put("passage_start_date", "通行日期起");
         fields.put("passage_end_date", "通行日期止");
         fields.put("tax_rate", "税率");
@@ -240,6 +240,8 @@ public class LMStudioClient {
     private String buildPromptWithFields(Map<String, String> fieldConfig) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("请详细分析这张发票图片，提取以下信息并以指定的JSON字段名返回：\\n");
+        prompt.append("重要：请直接输出最终结果，不要包含任何思考过程或解释。不要转换日期格式。\\n");
+        prompt.append("输出必须是纯JSON格式，不要有任何额外的文本。\\n\\n");
         
         int index = 1;
         for (Map.Entry<String, String> entry : fieldConfig.entrySet()) {
@@ -290,7 +292,7 @@ public class LMStudioClient {
      *
      * @return 默认的字段配置
      */
-    public static Map<String, String> getDefaultFieldConfig() {
+    public Map<String, String> getDefaultFieldConfig() {
         return new LinkedHashMap<>(DEFAULT_INVOICE_FIELDS);
     }
 }
